@@ -1,21 +1,24 @@
-# Render blueprint: one web service plus Postgres.
+# Render blueprint: one web service plus Postgres. The only value to enter is the model key.
 services:
   - type: web
     name: twiggy-genie
     runtime: docker
-    plan: free
+    region: singapore
+    plan: free # sleeps after 15 idle minutes; use 0.5c-512mb while being judged
     healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
         fromDatabase: { name: twiggy-db, property: connectionString }
-      - key: PUBLIC_URL
-        sync: false
       - key: LLM_BASE_URL
-        sync: false
-      - key: LLM_API_KEY
-        sync: false
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
       - key: LLM_MODEL
-        sync: false
+        value: gemini-helium
+      - key: LLM_REASONING_EFFORT
+        value: low
+      - key: LLM_API_KEY
+        sync: false # Render asks for it. Never commit it.
 databases:
   - name: twiggy-db
+    region: singapore
     plan: free
+    ipAllowList: [] # only the web service can connect

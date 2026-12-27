@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,7 +16,10 @@ class Settings(BaseSettings):
     data_dir: Path = ROOT / "data"
     web_dist: Path = ROOT / "web" / "dist"
     port: int = 8000
-    public_url: str = "http://localhost:8000"
+    public_url: str = Field(
+        default="http://localhost:8000",
+        validation_alias=AliasChoices("PUBLIC_URL", "RENDER_EXTERNAL_URL"),
+    )
 
     # Auth
     session_ttl_hours: int = 24 * 7
@@ -43,7 +47,7 @@ class Settings(BaseSettings):
     llm_model: str = "qwen3.5:4b"
     llm_reasoning_effort: str | None = None
     llm_timeout_seconds: float = 45
-    llm_max_tokens: int = 700
+    llm_max_tokens: int = 2000  # reasoning models spend part of this on thinking
     llm_price_in_per_million: float = 0
     llm_price_out_per_million: float = 0
     agent_max_steps: int = 8

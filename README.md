@@ -125,17 +125,17 @@ What failed along the way, and what changed, is in [ARCHITECTURE.md](ARCHITECTUR
 uv run pytest -n auto --dist loadfile
 ```
 
-174 tests. They run a real server and use the official MCP client. Genie's tests use a scripted model that misbehaves on purpose: it skips the preview, claims to have ordered and guesses ids. Set `TEST_DATABASE_URL` to run them on Postgres. CI runs lint, strict types, both databases and the web build.
+178 tests. They run a real server and use the official MCP client. Genie's tests use a scripted model that misbehaves on purpose: it skips the preview, claims to have ordered and guesses ids. Set `TEST_DATABASE_URL` to run them on Postgres. CI runs lint, strict types, both databases and the web build.
 
 ## Deploy
 
 The [Dockerfile](Dockerfile) builds everything into one image, and [render.yaml](render.yaml) describes the service plus Postgres.
 
 1. On Render, choose **New → Blueprint** and pick this repository.
-2. Set `PUBLIC_URL` to the service's https address, and set `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`.
+2. Enter `LLM_API_KEY` when asked. The blueprint uses Gemini; for another provider, change `LLM_BASE_URL`, `LLM_MODEL` and `LLM_REASONING_EFFORT`.
 3. Check it: `https://<your-app>/healthz` returns `{"status":"ok"}`. Then request a test token as above.
 
-Free instances sleep when idle, so the first request can be slow. Use an always-on plan while automated tests are running.
+Free instances sleep after 15 idle minutes and take about a minute to wake. Free databases expire after 30 days. Use a paid instance while automated tests are running. On another host, set `DATABASE_URL` and `PUBLIC_URL` yourself.
 
 ## What is included
 

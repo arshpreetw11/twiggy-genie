@@ -17,6 +17,8 @@ class ToolCall:
     id: str
     name: str
     arguments: str = ""
+    # Provider data to send back as it came. Gemini rejects a tool call without its signature.
+    extra_content: dict[str, Any] | None = None
 
     def parsed(self) -> dict[str, Any] | None:
         try:
@@ -41,7 +43,7 @@ class Model:
             base_url=s.llm_base_url,
             api_key=s.llm_api_key,
             timeout=s.llm_timeout_seconds,
-            max_retries=1,
+            max_retries=2,
         )
 
     async def complete(
@@ -63,7 +65,8 @@ class Model:
             **extra,
         )
         done = Completion()
-        calls: dict[int, ToolCall] = {}
+        calls: list[ToolCall] = []
+        open_calls: dict[int, ToolCall] = {}
         async for chunk in stream:
             if chunk.usage:
                 done.tokens_in = chunk.usage.prompt_tokens
@@ -75,13 +78,19 @@ class Model:
                 done.text += delta.content
                 yield delta.content
             for part in delta.tool_calls or []:
-                call = calls.setdefault(part.index, ToolCall(id=part.id or "", name=""))
-                call.id = part.id or call.id or f"call_{part.index}"
+                call = open_calls.get(part.index)
+                # Some providers give every parallel call index 0, so a new id is a new call.
+                if call is None or (part.id and part.id != call.id):
+                    call = ToolCall(id=part.id or f"call_{len(calls)}", name="")
+                    open_calls[part.index] = call
+                    calls.append(call)
+                if kept := (part.model_extra or {}).get("extra_content"):
+                    call.extra_content = kept
                 if part.function:
                     call.name += part.function.name or ""
                     call.arguments += part.function.arguments or ""
         done.text = re.sub(r"<think>.*?(</think>|$)", "", done.text, flags=re.DOTALL).strip()
-        done.tool_calls = [calls[i] for i in sorted(calls)]
+        done.tool_calls = calls
         yield done
 
 

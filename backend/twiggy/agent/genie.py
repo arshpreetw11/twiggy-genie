@@ -539,6 +539,7 @@ def _assistant_message(completion: Completion) -> dict[str, Any]:
                 "type": "function",
                 # Echo valid JSON even if the model sent garbage: some providers reject it.
                 "function": {"name": c.name, "arguments": json.dumps(c.parsed() or {})},
+                **({"extra_content": c.extra_content} if c.extra_content else {}),
             }
             for c in completion.tool_calls
         ],
