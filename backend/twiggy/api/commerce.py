@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import math
+import time
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -12,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from twiggy.api.deps import Authed, CurrentUser, Db
+from twiggy.config import get_settings
 from twiggy.db import session_scope
 from twiggy.domain.errors import DomainError
 from twiggy.domain.guardrails import Diet
@@ -148,7 +151,9 @@ async def stream(request: Request, caller: Authed) -> StreamingResponse:
         last = int(seen) if seen.isdecimal() else await anyio.to_thread.run_sync(newest)
         yield f"id: {last}\n: connected\n\n"
         quiet = 0
-        while not await request.is_disconnected():
+        limit = get_settings().stream_seconds
+        ends = time.monotonic() + limit if limit else math.inf
+        while time.monotonic() < ends and not await request.is_disconnected():
             last, messages = await anyio.to_thread.run_sync(since, last)
             for message in messages:
                 yield message

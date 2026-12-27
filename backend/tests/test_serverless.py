@@ -24,6 +24,8 @@ def deployed(tmp_path):
         "DATABASE_URL": f"sqlite:///{(tmp_path / 'vercel.db').as_posix()}",
         "PORT": "9",  # nothing listens here, so Genie cannot be calling a local port
         "LLM_BASE_URL": "http://127.0.0.1:9/v1",
+        "LLM_API_KEY": "",
+        "STREAM_SECONDS": "1",
     }
     command = [sys.executable, "-m", "uvicorn", "app:app", "--port", str(port)]
     server = subprocess.Popen(command, cwd=ROOT, env=env, stderr=subprocess.DEVNULL)
@@ -64,6 +66,20 @@ def test_session_cookie_is_secure_behind_vercels_https(deployed):
     reply = deployed.post("/api/auth/signup", json=signup)
     assert reply.status_code == 201
     assert "Secure" in reply.headers["set-cookie"]
+
+
+def test_an_empty_model_key_is_an_answer_not_a_dropped_stream(deployed):
+    token = deployed.post("/api/eval/token", json={}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    reply = deployed.post("/api/chat", json={"message": "a masala dosa"}, headers=headers)
+    assert '"kind": "error"' in reply.text
+
+
+def test_tracking_streams_end_before_the_host_cuts_them(deployed):
+    token = deployed.post("/api/eval/token", json={}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    reply = deployed.get("/api/orders/stream", headers=headers)  # returns only if it ends
+    assert reply.text.startswith("id: ")
 
 
 def test_a_missing_database_is_named_at_startup():

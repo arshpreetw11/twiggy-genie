@@ -6,6 +6,7 @@ search and edit the cart but cannot buy.
 """
 
 import json
+import logging
 import re
 import time
 from collections.abc import AsyncIterator
@@ -20,6 +21,8 @@ from twiggy.agent.llm import Completion, Model, ToolCall, cost_of
 from twiggy.agent.tools import Toolbox, ToolResult
 from twiggy.config import get_settings
 from twiggy.services.catalog import tokens
+
+log = logging.getLogger("uvicorn.error")
 
 Event = dict[str, Any]
 
@@ -108,6 +111,7 @@ class Turn:
         self.cart: dict[str, Any] = {}
         self._unmet: list[_Unmet] = []
         self._dead_end: dict[str, Any] | None = None  # the last search, if it found nothing
+        self._found = False  # a search this turn returned dishes
         self._removing = False  # the user only wants something taken out
         self._delegated = False  # the user said "you choose" about dishes already on the table
         self._shown: list[dict[str, Any]] = []
@@ -240,7 +244,8 @@ class Turn:
                         yield {"type": "text", "delta": part}
                     else:
                         completion = part
-            except OpenAIError:
+            except OpenAIError as exc:
+                log.error("Genie got no answer from a model: %s", type(exc).__name__)
                 self._say(replies.NO_MODEL, "error")
                 return
             self._model_calls += 1
@@ -254,7 +259,7 @@ class Turn:
                 if not cart_changed:
                     empty = not (completion.text or self._dead_end)
                     early = completion.text.rstrip().endswith("?") and self._must_look_first()
-                    if (self._delegated or empty or early) and not nudged:
+                    if (self._delegated or empty or early or self._hesitates()) and not nudged:
                         nudged = True
                         messages.append({"role": "assistant", "content": completion.text or "..."})
                         messages.append({"role": "user", "content": self._nudge()})
@@ -272,7 +277,7 @@ class Turn:
             messages.append(_assistant_message(completion))
             for call in completion.tool_calls:
                 if call.name == "ask_user":
-                    if self._must_look_first() and not nudged:
+                    if (self._must_look_first() or self._hesitates()) and not nudged:
                         nudged = True
                         note = {"role": "tool", "tool_call_id": call.id, "content": self._nudge()}
                         messages.append(note)
@@ -371,11 +376,28 @@ class Turn:
         """
         return self._tool_calls == 0 and not intent.is_bare_reference(self.message)
 
+    def _hesitates(self) -> bool:
+        """The user ordered something, a search found it, and the model wants to ask first.
+
+        The preview already asks, so "shall I add it?" only costs the user a turn.
+        """
+        return (
+            self._found
+            and not self._unmet
+            and not self.cart["items"]
+            and not intent.is_browsing(self.message)
+        )
+
     def _nudge(self) -> str:
         if self._delegated:
             return "[App] The user left the choice to you. Pick the best fit and call add_to_cart."
         if self._must_look_first():
             return "[App] Search before you ask: the app needs no restaurant name to find a dish."
+        if self._hesitates():
+            return (
+                "[App] Do not ask or list options. Pick the best-rated dish you found that fits "
+                "and call add_to_cart. The user then sees a preview and can still change it."
+            )
         return "[App] Your reply was empty. Continue with a tool call, or answer the user."
 
     def _repair_note(self) -> str:
@@ -447,6 +469,8 @@ class Turn:
             args["exclude_allergens"] = sorted({*named, *limits.exclude_allergens})
         if tool in ("search_restaurants", "add_to_cart") and limits.diet:
             args["diet"] = limits.diet
+        if tool == "search_restaurants" and args.get("query") and not self._unmet:
+            args["query"] = intent.with_main_ingredient(self.message, str(args["query"]))
         # "Biryani for two" is two plates. The first dish added is the main one.
         people = intent.serves(self.message)
         first_dish = tool == "add_to_cart" and not self.cart["items"]
@@ -474,6 +498,7 @@ class Turn:
     def _remember_dishes(self, tool: str, data: dict[str, Any]) -> None:
         found: list[dict[str, Any]] = []
         if tool == "search_restaurants":
+            self._found = self._found or bool(data["restaurants"])
             for r in data["restaurants"]:
                 self.state.places[r["restaurant_id"]] = r["name"]
                 found += [_brief(d, r["name"], r["cuisine"]) for d in r["dishes"]]

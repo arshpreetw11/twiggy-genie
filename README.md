@@ -91,19 +91,19 @@ Every tool has typed input and output schemas. Errors carry a stable code such a
 
 ## Eval results
 
-All 40 sample intents, end to end through the chat API, on 27 December 2026. The model was `qwen3.5:4b`, a small open model, running locally on an RTX 4050 laptop.
+All 40 sample intents, end to end through the chat API, on 27 December 2026, with two models: `gemini-3.5-flash-lite`, which the deployed app uses, and `qwen3.5:4b`, a small open model on an RTX 4050 laptop.
 
-| Metric | Result |
-|---|---|
-| Task success | **40 of 40** |
-| Constraint violations (allergen, diet, budget, time, closed, address, ordering without a yes) | **0** |
-| Average tool calls per task | 2.7 |
-| Latency per turn | 3.7 s median, 9.7 s 95th percentile |
-| Average time per task | 5.6 s |
-| Average tokens per task | 7,418 in, 112 out |
-| Cost | $0 (local model) |
+| Metric | Gemini | Local |
+|---|---|---|
+| Task success | **40 of 40** | **40 of 40** |
+| Constraint violations (allergen, diet, budget, time, closed, address, ordering without a yes) | **0** | **0** |
+| Average tool calls per task | 2.9 | 2.7 |
+| Latency per turn | 3.5 s median, 13.2 s 95th percentile | 3.7 s median, 9.7 s 95th percentile |
+| Average time per task | 8.4 s | 5.6 s |
+| Average tokens per task | 7,464 in, 136 out | 7,418 in, 112 out |
+| Cost | $0 on the free tier, about $0.003 per task at paid prices | $0 |
 
-Eleven longer conversations (edits, swaps, Hinglish, raising a budget, "my usual", cancelling, talking Genie out of an allergy) also passed, three runs out of three.
+Eleven longer conversations (edits, swaps, Hinglish, raising a budget, "my usual", cancelling, talking Genie out of an allergy) also ran on both. The local model passed all 11, three times running. Gemini passed 11, then 10: in the second run one turn failed because all three free-tier models were rate limited.
 
 ```sh
 uv run python evals/run_intents.py       # writes evals/results/intents.json
@@ -114,8 +114,10 @@ How to read these numbers:
 
 - **Seventeen of the 40 intents can't be met by the dataset.** For example, no restaurant in Delhi sells chicken biryani, and every Chinese dish contains soy. There, success means saying so and adding nothing. The other 23 must end in a correct order.
 - **The judge is independent.** [evals/oracle.py](evals/oracle.py) reads the raw dataset and shares no code with the server. It checks the stored cart and orders, not what Genie claims.
-- **These are not unseen tasks.** Genie was improved using these intents, so expect a lower score on new ones. Earlier runs scored 37 and 39.
-- **Latency depends on the GPU.** Set `LLM_PRICE_IN_PER_MILLION` and `LLM_PRICE_OUT_PER_MILLION` to report cost for a hosted model.
+- **These are not unseen tasks.** Genie was improved using these intents, so expect a lower score on new ones. Earlier runs scored 37 and 39 on the local model, and 36, 40 and 39 on Gemini.
+- **Gemini ran on the free tier.** Its per-minute limits caused the slowest turns: Genie switches to `gemini-2.5-flash` or `gemini-3.1-flash-lite`, or waits 8 seconds.
+- **The local score predates the last few agent fixes.** Those came from the Gemini runs.
+- **Local latency depends on the GPU.** Set `LLM_PRICE_IN_PER_MILLION` and `LLM_PRICE_OUT_PER_MILLION` to report cost for a hosted model.
 
 What failed along the way, and what changed, is in [ARCHITECTURE.md](ARCHITECTURE.md#one-eval-failure-and-the-fix).
 
@@ -125,7 +127,7 @@ What failed along the way, and what changed, is in [ARCHITECTURE.md](ARCHITECTUR
 uv run pytest -n auto --dist loadfile
 ```
 
-197 tests. They run a real server and use the official MCP client. Genie's tests use a scripted model that misbehaves on purpose: it skips the preview, claims to have ordered and guesses ids. Set `TEST_DATABASE_URL` to run them on Postgres. CI runs lint, strict types, both databases and the web build.
+210 tests. They run a real server and use the official MCP client. Genie's tests use a scripted model that misbehaves on purpose: it skips the preview, claims to have ordered and guesses ids. Set `TEST_DATABASE_URL` to run them on Postgres. CI runs lint, strict types, both databases and the web build.
 
 ## Deploy
 
@@ -134,7 +136,7 @@ uv run pytest -n auto --dist loadfile
 [app.py](app.py) is the entry point and [vercel.json](vercel.json) builds the web app next to it.
 
 1. Import this repository at vercel.com/new. Add `LLM_API_KEY` as an environment variable. The other model settings default to Gemini.
-2. In the project's **Storage** tab, create a Neon Postgres database in Singapore and connect it. That sets `DATABASE_URL`. Then redeploy.
+2. In the project's **Storage** tab, create a Neon Postgres database and connect it. That sets `DATABASE_URL`. The app runs in Washington (`iad1`), Neon's default region. If you pick another, change `regions` in vercel.json to match, or every query will be slow. Then redeploy.
 3. Check it: `https://<your-app>/healthz` returns `{"status":"ok"}`. Then request a test token as above.
 
 There is no long-running process there. Orders advance when they are read, tracking streams reconnect where they left off, and Genie sends its MCP requests to the app object instead of a local port. The token and schema checks are the same.

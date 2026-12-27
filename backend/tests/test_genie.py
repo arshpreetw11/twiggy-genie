@@ -162,6 +162,7 @@ def test_stated_limits_are_added_to_every_call(chat):
         "something spicy under 300 in 45 minutes, no peanuts, I am vegetarian",
         [("search_restaurants", {"min_spice": 3, "max_price": 900, "diet": "nonveg"})],
         "Here are some options.",
+        "Here they are again.",
     )
     _, args = c.calls()[0]
     assert args["max_price"] == 300
@@ -324,7 +325,7 @@ def test_one_question_then_act(chat):
     assert "ask_user" not in c.model.offered_tools[0]
     c = chat()
     ask = [("ask_user", {"question": "Veg or not? Spicy? Budget?"})]
-    turn = c.say("a good paneer dish", [("search_restaurants", {"query": "paneer"})], ask)
+    turn = c.say("a good paneer dish", [("search_restaurants", {"query": "paneer"})], ask, ask)
     assert turn.reply == "Veg or not?"
 
 
@@ -394,3 +395,33 @@ def test_a_dish_for_two_is_two_plates_even_if_the_model_adds_one(chat):
     c = chat()
     dosa(c, "mysore masala dosa for two")
     assert [i["quantity"] for i in c.user.ok("view_cart")["items"]] == [2]
+
+
+@pytest.mark.parametrize(
+    "question", ["Shall I add it?", [("ask_user", {"question": "Shall I add it?"})]]
+)
+def test_a_clear_order_is_not_met_with_a_question(chat, question):
+    """The preview is the question. Asking before it costs the user an extra turn."""
+    c = chat()
+    dish = c.user.ok("search_restaurants", query="mysore masala dosa")["restaurants"][0]["dishes"][
+        0
+    ]
+    add = [("add_to_cart", {"dish_id": dish["dish_id"]})]
+    assert c.say("get me a mysore masala dosa", SEARCH, question, add, "Added.").kind == "preview"
+
+
+def test_a_question_about_the_menu_gets_an_answer(chat):
+    c = chat()
+    turn = c.say("which mysore masala dosas do you have", SEARCH, "Two places have it.")
+    assert turn.reply == "Two places have it."
+    assert c.user.ok("view_cart")["items"] == []
+
+
+def test_dropping_the_allergen_from_the_search_does_not_hide_the_refusal(chat):
+    c = chat(allergens=["egg"])
+    turn = c.say(
+        "egg fried rice please", [("search_restaurants", {"query": "fried rice"})], "Sorry."
+    )
+    assert c.calls()[0][1]["query"] == "egg fried rice"
+    assert "egg" in turn.reply
+    assert c.user.ok("view_cart")["items"] == []

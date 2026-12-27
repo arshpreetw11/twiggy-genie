@@ -14,6 +14,7 @@ from twiggy.agent.intent import (
     only_removes,
     read_limits,
     serves,
+    with_main_ingredient,
 )
 from twiggy.domain import geo, lifecycle
 from twiggy.domain.allergens import found_in, normalize, unverifiable
@@ -240,3 +241,19 @@ def test_only_removes(message, expected):
 )
 def test_head_count(message, people):
     assert serves(message) == people
+
+
+@pytest.mark.parametrize(
+    ("message", "query", "searched"),
+    [
+        ("egg fried rice please", "fried rice", "egg fried rice"),
+        ("Chicken Biryani for two", "biryani", "chicken biryani"),
+        ("egg fried rice please", "egg fried rice", "egg fried rice"),
+        ("no egg fried rice", "fried rice", "fried rice"),
+        ("a cheap fried rice", "fried rice", "fried rice"),
+        ("chicken curry and fried rice", "fried rice", "fried rice"),
+        ("something spicy", "noodles", "noodles"),
+    ],
+)
+def test_a_named_ingredient_stays_in_the_search(message, query, searched):
+    assert with_main_ingredient(message, query) == searched

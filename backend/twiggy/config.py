@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     sim_prepare_seconds: float = 90
     sim_seconds_per_minute: float = 3
     sim_tick_seconds: float = 1
+    # End order-tracking streams after this long, 0 for never. The browser reconnects and resumes.
+    # Serverless hosts bill open requests and may not notice that a client has left.
+    stream_seconds: float = 0
 
     # Genie. Any OpenAI-compatible endpoint works: Gemini, Groq, OpenRouter, Ollama.
     llm_base_url: str = "http://localhost:11434/v1"

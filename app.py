@@ -11,6 +11,7 @@ DEFAULTS = {
     "LLM_FALLBACK_MODELS": "gemini-2.5-flash,gemini-3.1-flash-lite",
     "LLM_REASONING_EFFORT": "low",
     "LLM_TIMEOUT_SECONDS": "15",
+    "STREAM_SECONDS": "55",
 }
 for name, value in DEFAULTS.items():
     os.environ.setdefault(name, value)

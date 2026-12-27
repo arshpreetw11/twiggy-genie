@@ -51,9 +51,11 @@ class Model:
         s = get_settings()
         self._models = [s.llm_model, *s.llm_fallback_models.replace(",", " ").split()]
         self._busy_until = dict.fromkeys(self._models, 0.0)
+        if not s.llm_api_key:
+            log.error("LLM_API_KEY is empty, so Genie cannot answer. The MCP tools still work.")
         self._client = AsyncOpenAI(
             base_url=s.llm_base_url,
-            api_key=s.llm_api_key,
+            api_key=s.llm_api_key or "missing",  # the client refuses to start without one
             timeout=s.llm_timeout_seconds,
             max_retries=2 if len(self._models) == 1 else 0,
         )

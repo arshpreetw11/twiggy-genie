@@ -116,6 +116,16 @@ _DELEGATES = re.compile(
     r"\b(any (one|of)|anything|whatever|whichever|you (choose|pick|decide)|up to you|surprise me"
     r"|your (choice|pick)|koi bhi|kuch bhi|aap hi)\b"
 )
+# Words that make it a different dish. Leaving one out of a search hides why it is unavailable.
+_MAIN_INGREDIENTS = set(
+    "egg anda chicken murgh mutton lamb fish prawn prawns shrimp crab paneer mushroom tofu".split()
+)
+_WITHOUT = set("no not without skip avoid minus bina".split())
+_BROWSES = re.compile(
+    r"\?|\b(what|which|show|list|see|compare|options|menu|tell me|suggest|recommend me"
+    r"|how (much|many|long|spicy)|do you have|(is|are) there"
+    r"|kya|kaun|kaunsa|kitna|kitne|dikhao|dikha do|batao|bata do)\b"
+)
 
 
 @dataclass
@@ -226,6 +236,21 @@ def names_nothing(message: str) -> bool:
 def delegates(message: str) -> bool:
     """True for "you choose" or "any one": the user has handed the choice to the agent."""
     return bool(_DELEGATES.search(_clean(message)))
+
+
+def with_main_ingredient(message: str, query: str) -> str:
+    """Put back "egg" if the user said "egg fried rice" and the model searches "fried rice"."""
+    said, asked = words(message), words(query)
+    for i in range(1, len(said) - len(asked) + 1):
+        if asked and said[i : i + len(asked)] == asked and said[i - 1] in _MAIN_INGREDIENTS:
+            unwanted = i > 1 and said[i - 2] in _WITHOUT
+            return query if unwanted else f"{said[i - 1]} {query}"
+    return query
+
+
+def is_browsing(message: str) -> bool:
+    """True for "what biryanis do you have?": wants an answer, not something in the cart."""
+    return bool(_BROWSES.search(_clean(message)))
 
 
 def is_bare_reference(message: str) -> bool:
