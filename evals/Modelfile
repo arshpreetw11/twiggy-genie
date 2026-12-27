@@ -1,0 +1,5 @@
+# Ollama's default 4,096-token context truncates Genie's prompt plus tool schemas, and the base
+# model's presence penalty of 1.5 discourages the repetition that valid JSON needs.
+FROM qwen3.5:4b
+PARAMETER num_ctx 12288
+PARAMETER presence_penalty 0
