@@ -60,6 +60,12 @@ _LIMIT_WORDS = set(
 _NUMBERS = {
     w: n for n, w in enumerate("zero one two three four five six seven eight nine ten".split())
 }
+_COUNT = "|".join(w for w, n in _NUMBERS.items() if n >= 2)
+_FOR_PEOPLE = re.compile(
+    rf"\bfor ({_COUNT}|[2-9]|10)\b"
+    r"(?=\s*(?:people|persons?|of us|friends|adults|$|[.,!?]|and\b|under\b))"
+)
+_STATES_QUANTITY = re.compile(rf"\b(one|an? single|1|{_COUNT}|\d+)\s*(x|plates?|portions?)\b")
 _REFERS_BACK = re.compile(
     r"\b(make (it|that|them)|double (it|that)|(one|two) more( of)?|same again|swap|replace"
     r"|remove|instead of|change (it|that|the)|usko|isko|hata ?do|badal ?do)\b"
@@ -178,6 +184,15 @@ def read_limits(message: str) -> Limits:
     elif _VEG.search(text):
         found.diet = "veg"
     return found
+
+
+def serves(message: str) -> int | None:
+    """2 for "chicken biryani for two". None if no head count, or a quantity, is given."""
+    text = _clean(message)
+    match = _FOR_PEOPLE.search(text)
+    if not match or _STATES_QUANTITY.search(text):
+        return None
+    return _NUMBERS.get(match[1]) or int(match[1])
 
 
 def is_hinglish(message: str) -> bool:

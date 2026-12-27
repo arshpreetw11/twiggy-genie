@@ -388,3 +388,9 @@ def test_someone_elses_chat_is_hidden(new_user):
         first = json.loads(next(stream.iter_lines()).removeprefix("data: "))
     body = {"message": "hi", "session_id": first["session_id"]}
     assert bob.rest.post("/api/chat", json=body).status_code == 404
+
+
+def test_a_dish_for_two_is_two_plates_even_if_the_model_adds_one(chat):
+    c = chat()
+    dosa(c, "mysore masala dosa for two")
+    assert [i["quantity"] for i in c.user.ok("view_cart")["items"]] == [2]

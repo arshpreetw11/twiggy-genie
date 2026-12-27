@@ -6,7 +6,15 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 from conftest import DATA, DISHES
 
-from twiggy.agent.intent import Limits, Move, decide, only_changes_limits, only_removes, read_limits
+from twiggy.agent.intent import (
+    Limits,
+    Move,
+    decide,
+    only_changes_limits,
+    only_removes,
+    read_limits,
+    serves,
+)
 from twiggy.domain import geo, lifecycle
 from twiggy.domain.allergens import found_in, normalize, unverifiable
 from twiggy.domain.guardrails import (
@@ -215,3 +223,20 @@ def test_only_changes_limits(message, expected):
 )
 def test_only_removes(message, expected):
     assert only_removes(message) is expected
+
+
+@pytest.mark.parametrize(
+    ("message", "people"),
+    [
+        ("chicken biryani for two", 2),
+        ("dinner for 4 people under 800", 4),
+        ("dosa for three and a coffee", 3),
+        ("something for 300", None),
+        ("dinner for 2 hours from now", None),
+        ("a dosa for 30 minutes from now", None),
+        ("one plate of biryani for two", None),
+        ("a masala dosa", None),
+    ],
+)
+def test_head_count(message, people):
+    assert serves(message) == people

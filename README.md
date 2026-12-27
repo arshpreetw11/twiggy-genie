@@ -125,9 +125,21 @@ What failed along the way, and what changed, is in [ARCHITECTURE.md](ARCHITECTUR
 uv run pytest -n auto --dist loadfile
 ```
 
-178 tests. They run a real server and use the official MCP client. Genie's tests use a scripted model that misbehaves on purpose: it skips the preview, claims to have ordered and guesses ids. Set `TEST_DATABASE_URL` to run them on Postgres. CI runs lint, strict types, both databases and the web build.
+197 tests. They run a real server and use the official MCP client. Genie's tests use a scripted model that misbehaves on purpose: it skips the preview, claims to have ordered and guesses ids. Set `TEST_DATABASE_URL` to run them on Postgres. CI runs lint, strict types, both databases and the web build.
 
 ## Deploy
+
+### Vercel
+
+[app.py](app.py) is the entry point and [vercel.json](vercel.json) builds the web app next to it.
+
+1. Import this repository at vercel.com/new. Add `LLM_API_KEY` as an environment variable. The other model settings default to Gemini.
+2. In the project's **Storage** tab, create a Neon Postgres database in Singapore and connect it. That sets `DATABASE_URL`. Then redeploy.
+3. Check it: `https://<your-app>/healthz` returns `{"status":"ok"}`. Then request a test token as above.
+
+There is no long-running process there. Orders advance when they are read, tracking streams reconnect where they left off, and Genie sends its MCP requests to the app object instead of a local port. The token and schema checks are the same.
+
+### Render
 
 The [Dockerfile](Dockerfile) builds everything into one image, and [render.yaml](render.yaml) describes the service plus Postgres.
 
@@ -135,7 +147,7 @@ The [Dockerfile](Dockerfile) builds everything into one image, and [render.yaml]
 2. Enter `LLM_API_KEY` when asked. The blueprint uses Gemini; for another provider, change `LLM_BASE_URL`, `LLM_MODEL` and `LLM_REASONING_EFFORT`.
 3. Check it: `https://<your-app>/healthz` returns `{"status":"ok"}`. Then request a test token as above.
 
-Free instances sleep after 15 idle minutes and take about a minute to wake. Free databases expire after 30 days. Use a paid instance while automated tests are running. On another host, set `DATABASE_URL` and `PUBLIC_URL` yourself.
+Free instances sleep after 15 idle minutes and take about a minute to wake. Free databases expire after 30 days. Use a paid instance while automated tests are running. On any other host, use the Dockerfile and set `DATABASE_URL` and `PUBLIC_URL` yourself.
 
 ## What is included
 

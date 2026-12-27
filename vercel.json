@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
+  "buildCommand": "npm --prefix web ci --no-audit --no-fund && npm --prefix web run build",
+  "functions": {
+    "app.py": {
+      "maxDuration": 300,
+      "excludeFiles": "{backend/tests/**,evals/**,web/node_modules/**,web/src/**}"
+    }
+  }
+}

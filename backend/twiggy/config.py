@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +18,9 @@ class Settings(BaseSettings):
     port: int = 8000
     public_url: str = Field(
         default="http://localhost:8000",
-        validation_alias=AliasChoices("PUBLIC_URL", "RENDER_EXTERNAL_URL"),
+        validation_alias=AliasChoices(
+            "PUBLIC_URL", "RENDER_EXTERNAL_URL", "VERCEL_PROJECT_PRODUCTION_URL"
+        ),
     )
 
     # Auth
@@ -45,14 +47,26 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:11434/v1"
     llm_api_key: str = "ollama"
     llm_model: str = "qwen3.5:4b"
+    llm_fallback_models: str = ""  # tried in order when the model is busy, comma-separated
     llm_reasoning_effort: str | None = None
     llm_timeout_seconds: float = 45
     llm_max_tokens: int = 2000  # reasoning models spend part of this on thinking
     llm_price_in_per_million: float = 0
     llm_price_out_per_million: float = 0
     agent_max_steps: int = 8
-    # Genie reaches the tools through the same public MCP endpoint as any other client.
+    # Genie reaches the tools through the same MCP endpoint as any other client.
     mcp_url: str | None = None
+    # Serverless hosts have no local port to call, so there the same requests go to the app
+    # object directly. Vercel sets VERCEL=1.
+    mcp_in_process: bool = Field(
+        default=False, validation_alias=AliasChoices("MCP_IN_PROCESS", "VERCEL")
+    )
+
+    @field_validator("public_url")
+    @classmethod
+    def _add_scheme(cls, url: str) -> str:
+        """Vercel gives the bare host name."""
+        return url if "://" in url else f"https://{url}"
 
     @property
     def genie_mcp_url(self) -> str:

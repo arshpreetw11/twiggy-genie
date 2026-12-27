@@ -116,6 +116,9 @@ def order_history(user: CurrentUser, db: Db) -> HistoryOut:
 async def stream(request: Request, caller: Authed) -> StreamingResponse:
     """Server-sent events: one message per order status change, from now on.
 
+    A host may cut long requests. The browser then reconnects with the id of the last event it
+    saw, so nothing that happened in between is lost.
+
     It reads the events table instead of an in-process bus, so it also works when the simulator
     runs in another replica.
     """
@@ -137,17 +140,18 @@ async def stream(request: Request, caller: Authed) -> StreamingResponse:
             for row in rows:
                 order = orders.render(orders.find(db, user, row.order_id))
                 data = {"status": row.status, "order": order.model_dump(mode="json")}
-                out.append(json.dumps(data, ensure_ascii=False))
+                out.append(f"id: {row.id}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n")
             return (rows[-1].id if rows else last), out
 
     async def events() -> AsyncIterator[str]:
-        last = await anyio.to_thread.run_sync(newest)
-        yield ": connected\n\n"
+        seen = request.headers.get("last-event-id", "")
+        last = int(seen) if seen.isdecimal() else await anyio.to_thread.run_sync(newest)
+        yield f"id: {last}\n: connected\n\n"
         quiet = 0
         while not await request.is_disconnected():
             last, messages = await anyio.to_thread.run_sync(since, last)
             for message in messages:
-                yield f"data: {message}\n\n"
+                yield message
             quiet = 0 if messages else quiet + 1
             if quiet and quiet % 15 == 0:
                 yield ": keep-alive\n\n"  # stops proxies closing an idle connection

@@ -42,7 +42,15 @@ def utcnow() -> datetime:
 def get_engine() -> Engine:
     url = get_settings().sqlalchemy_url
     if not url.startswith("sqlite"):
-        return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=10)
+        # Hosted Postgres often sits behind a pooler that swaps connections between transactions,
+        # where a statement prepared earlier may no longer exist.
+        return create_engine(
+            url,
+            pool_pre_ping=True,
+            pool_size=5,
+            max_overflow=10,
+            connect_args={"prepare_threshold": None},
+        )
 
     engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 15})
 

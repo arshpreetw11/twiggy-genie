@@ -52,8 +52,14 @@ class Toolbox:
 
 
 @asynccontextmanager
-async def connect(token: str) -> AsyncIterator[Toolbox]:
-    async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=30) as http:
+async def connect(token: str, app: Any = None) -> AsyncIterator[Toolbox]:
+    """Open an MCP session as this user. With `app`, requests skip the network but not the checks:
+    the token, the schemas and the protocol are the same."""
+    async with httpx2.AsyncClient(
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=30,
+        transport=httpx2.ASGITransport(app) if app else None,
+    ) as http:
         transport = streamable_http_client(get_settings().genie_mcp_url, http_client=http)
         async with Client(transport) as client:
             yield Toolbox(client)

@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import anyio.to_thread
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -16,6 +16,7 @@ from twiggy.agent.genie import Context, State, Turn
 from twiggy.agent.llm import shared_model
 from twiggy.agent.tools import connect
 from twiggy.api.deps import Authed, Caller, CurrentUser, Db
+from twiggy.config import get_settings
 from twiggy.db import session_scope, utcnow
 from twiggy.domain.errors import DomainError
 from twiggy.models import ChatSession, User
@@ -76,7 +77,7 @@ def _save(chat_id: str, state: State, messages: list[Any]) -> None:
 
 
 @router.post("/chat")
-async def chat(body: ChatIn, caller: Authed) -> StreamingResponse:
+async def chat(body: ChatIn, caller: Authed, request: Request) -> StreamingResponse:
     if caller.kind == "mcp":
         raise DomainError("SESSION_REQUIRED", "MCP tokens cannot use Genie.", status=403)
     _rate_limit(caller.user_id)
@@ -89,7 +90,8 @@ async def chat(body: ChatIn, caller: Authed) -> StreamingResponse:
             return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
         yield send({"type": "session", "session_id": chat_id})
-        async with connect(caller.token) as box:
+        app = request.app if get_settings().mcp_in_process else None
+        async with connect(caller.token, app) as box:
             turn = Turn(box, shared_model(), state, history, context, body.message)
             async for event in turn.run():
                 if event["type"] == "message":  # save before the client can send the next turn

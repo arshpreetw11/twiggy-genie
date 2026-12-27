@@ -447,6 +447,11 @@ class Turn:
             args["exclude_allergens"] = sorted({*named, *limits.exclude_allergens})
         if tool in ("search_restaurants", "add_to_cart") and limits.diet:
             args["diet"] = limits.diet
+        # "Biryani for two" is two plates. The first dish added is the main one.
+        people = intent.serves(self.message)
+        first_dish = tool == "add_to_cart" and not self.cart["items"]
+        if first_dish and people and args.get("quantity", 1) == 1:
+            args["quantity"] = people
         return args
 
     def _needs_consent(self, args: dict[str, Any]) -> tuple[str, str] | None:

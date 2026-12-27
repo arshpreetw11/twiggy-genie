@@ -1,15 +1,25 @@
 """Streaming chat completions from any OpenAI-compatible provider."""
 
+import asyncio
 import json
+import logging
 import re
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
-from openai import AsyncOpenAI
+from openai import APIConnectionError, AsyncOpenAI, InternalServerError, RateLimitError
 
 from twiggy.config import get_settings
+
+log = logging.getLogger("uvicorn.error")
+
+# Worth trying another model for: overloaded, rate limited, unreachable or timed out.
+_BUSY = (APIConnectionError, InternalServerError, RateLimitError)
+_REST_SECONDS = 60  # how long a busy model is tried last
+_PAUSE_SECONDS = 8  # wait before asking again when a per-minute limit was hit
 
 
 @dataclass
@@ -39,23 +49,58 @@ class Completion:
 class Model:
     def __init__(self) -> None:
         s = get_settings()
+        self._models = [s.llm_model, *s.llm_fallback_models.replace(",", " ").split()]
+        self._busy_until = dict.fromkeys(self._models, 0.0)
         self._client = AsyncOpenAI(
             base_url=s.llm_base_url,
             api_key=s.llm_api_key,
             timeout=s.llm_timeout_seconds,
-            max_retries=2,
+            max_retries=2 if len(self._models) == 1 else 0,
         )
 
     async def complete(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
     ) -> AsyncIterator[str | Completion]:
-        """Yield text as it arrives, then one Completion with the whole result."""
+        """Yield text as it arrives, then one Completion with the whole result.
+
+        If a model is busy, the next one takes over, unless the user has already seen some text.
+        If none could answer and a rate limit was the reason, all are tried once more after a pause.
+        """
+        order = self._in_order()
+        limited = False
+        for attempt, model in enumerate([*order, *order], start=1):
+            if attempt == len(order) + 1:
+                await asyncio.sleep(_PAUSE_SECONDS)
+            started = False
+            try:
+                async for part in self._stream(model, messages, tools):
+                    started = True
+                    yield part
+                return
+            except _BUSY as exc:
+                self._busy_until[model] = time.monotonic() + _REST_SECONDS
+                log.warning("Model %s is unavailable: %s", model, type(exc).__name__)
+                limited = limited or isinstance(exc, RateLimitError)
+                out_of_options = attempt == 2 * len(order) or (
+                    attempt == len(order) and not limited
+                )
+                if started or out_of_options:
+                    raise
+
+    def _in_order(self) -> list[str]:
+        """The configured order, with models that were busy a moment ago last."""
+        now = time.monotonic()
+        return sorted(self._models, key=lambda m: self._busy_until[m] > now)
+
+    async def _stream(
+        self, model: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+    ) -> AsyncIterator[str | Completion]:
         s = get_settings()
         extra: dict[str, Any] = {}
         if s.llm_reasoning_effort:
             extra["reasoning_effort"] = s.llm_reasoning_effort
         stream = await self._client.chat.completions.create(  # type: ignore[call-overload]
-            model=s.llm_model,
+            model=model,
             messages=messages,
             tools=tools,
             temperature=0.1,

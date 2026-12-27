@@ -1,5 +1,6 @@
 """Accounts, tokens and the order lifecycle over REST."""
 
+import json
 import secrets
 import time
 from datetime import timedelta
@@ -191,7 +192,7 @@ def test_status_changes_are_pushed(new_user):
     order_id = _place(user)["order_id"]
     with user.rest.stream("GET", "/api/orders/stream") as stream:
         lines = stream.iter_lines()
-        assert next(lines) == ": connected"
+        assert next(line for line in lines if not line.startswith("id: ")) == ": connected"
         _age(order_id, 61)  # only the background simulator can move it from here
         started = time.monotonic()
         data = next(line for line in lines if line.startswith("data: "))
@@ -215,3 +216,17 @@ def test_rest_filters_match_mcp(new_user):
     assert user.rest.get("/api/restaurants", params=params).json() == user.ok(
         "search_restaurants", **params
     )
+
+
+def test_tracking_resumes_after_a_dropped_connection(new_user):
+    """Serverless hosts cut long streams. Events from the gap must still arrive."""
+    user = new_user()
+    order_id = _place(user)["order_id"]
+    with user.rest.stream("GET", "/api/orders/stream", headers={"Last-Event-ID": "0"}) as stream:
+        blocks = []
+        for line in stream.iter_lines():
+            blocks.append(line)
+            if line.startswith("data: "):
+                break
+    assert json.loads(blocks[-1][6:])["order"]["order_id"] == order_id
+    assert blocks[-2].startswith("id: ")
